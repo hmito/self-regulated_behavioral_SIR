@@ -1,0 +1,294 @@
+---
+title: "Source code for \"Behavioral self-regulation governs epidemic transmission dynamics beyond physical mobility\""
+output: html_notebook
+---
+
+# Data preparation
+
+## Required Data for the estimation
+
+```{r}
+# character: one of the target region name
+region_name = ...
+
+# integer: population in the target region on 2020
+population = ...
+	
+# integer: begin of the estimation period by week number (*1)
+#	chosen as the first week after March 1st, 2020 in which the total number of reported COVID-19 cases is equal to or greater than 25.
+wno_beg = ...
+
+# integer: end of the estimation period by week number (*1)
+#	chosen based on the timing of the emergence of Alpha variant (see main text in detail)
+wno_end = ...
+
+# vector of integer: total reported cases of COVID-19 from wno_beg to wno_end. 
+weekly_cases = ...
+
+# numeric vector: daily stringency index from eight weeks before the first day of the wno_beg week to the first day of the wno_end week.
+stringency_index = ...
+
+# numeric vector: daily absolute humidity from four weeks before the first day of the wno_beg week to the first day of the wno_end week.
+absolute_humidity = ...
+
+# vector of numeric: total reporting delay probability distribution from 0 days to 28 days.
+infection_to_report = 
+
+# vector of numeric: Google Community Mobility Index from four weeks before the first day of the wno_beg week to the first day of the wno_end week.
+google_mobility = ...
+
+# inbteger: number of trials for the parameter estimation in Nelder-Mead Method
+#	100000 for Hong Kong, and 10000 for the other regions
+trial_len = ...
+```
+
+
+## Source of Population Data 
+
+- England: UK Office of National Statics [URL](https://www.ons.gov.uk/peoplepopulationandcommunity/populationandmigration/populationestimates/datasets/populationestimatesforukenglandandwalesscotlandandnorthernireland)
+- Tokyo: 2020 Population Census of Japan [URL](https://www.e-stat.go.jp/stat-search/files?page=1&layout=datalist&toukei=00200521&tstat=000001136464&cycle=0&year=20200&month=24101210&tclass1=000001136466&tclass2val=0)
+- New York, Florida: 2020 Census USA by United States Census Bureau [URL](https://www.census.gov/data/tables/2020/dec/2020-apportionment-data.html) 
+- Victoria: Australian Bureau of Statistics [URL](https://www.abs.gov.au/statistics/people/population/national-state-and-territory-population/jun-2020)
+- Hong Kong, Qatar: Total population data estimated by World Bank [URL](https://api.worldbank.org/v2/en/indicator/SP.POP.TOTL?downloadformat=csv)
+
+## Source of COVID-19 reported cases Data
+
+- England: UK Health Security Agency [URL](https://ukhsa-dashboard.data.gov.uk/covid-19-archive-data-download)
+- Tokyo: Japan Ministry of Health, Labour and Welfare [URL](https://www.mhlw.go.jp/stf/covid-19/open-data.html)
+- Other regions: COVID-19 Data Repository by the Center for Systems Science and Engineering (CSSE) sprintf Johns Hopkins University [URL](https://raw.githubusercontent.com/CSSEGISandData/COVID-19/refs/heads/master/csse_covid_19_data/csse_covid_19_time_series/time_series_covid19_confirmed_global.csv)
+
+## Source of Other Data
+
+- Total Reporting Delay Probability Distribution: see main text.
+- Stringency Index: Oxford Covid-19 Government Response Tracker [URL](https://github.com/OxCGRT/covid-policy-dataset)
+- Absolute Humidity: Zippenfenig, P. (2023). Open-Meteo.com Weather API [Computer software]. Zenodo. https://doi.org/10.5281/ZENODO.7970649
+- Google Community Mobility Reports [URL](https://www.google.com/covid19/mobility/)
+	- Value of `google_mobility` is defined as the average of four Google Mobility metrics — retail_and_recreation_percent_change_from_baseline, grocery_and_pharmacy_percent_change_from_baseline, transit_stations_percent_change_from_baseline, and workplaces_percent_change_from_baseline — each expressed as a percent change from the baseline level, where the baseline corresponds to normal conditions (100).
+
+# Estimation
+
+```{r}
+source("functions.R")
+
+# estimation of full-model
+full = estimate_full(population, 
+			  wno_beg, 
+			  wno_end,
+			  weekly_cases, 
+			  stringency_index, 
+			  absolute_humidity, 
+			  infection_to_report, 
+			  google_mobility, 
+			  trial_len)
+saveRDS(full$data,sprintf("%s.full.rds",region_name))
+saveRDS(full$bootstrap,sprintf("%s.full.boot.rds",region_name))
+
+# estimation of NB-model
+nb = estimate_nb(population, 
+			  wno_beg, 
+			  wno_end,
+			  weekly_cases, 
+			  stringency_index, 
+			  absolute_humidity, 
+			  infection_to_report, 
+			  google_mobility, 
+			  trial_len)
+saveRDS(nb$data,sprintf("%s.nb.rds",region_name))
+saveRDS(nb$bootstrap,sprintf("%s.nb.boot.rds",region_name))
+
+# estimation of GM-model
+gm = estimate_gm(population, 
+			  wno_beg, 
+			  wno_end,
+			  weekly_cases, 
+			  stringency_index, 
+			  absolute_humidity, 
+			  infection_to_report, 
+			  google_mobility, 
+			  trial_len)
+saveRDS(gm$data,sprintf("%s.gm.rds",region_name))
+saveRDS(gm$bootstrap,sprintf("%s.gm.boot.rds",region_name))
+```
+
+
+# Figures
+
+```{r}
+wno_seq = wno_beg:(wno_end-1)
+wnodays = seq(wno_beg-4,wno_end,by=1/7)
+stringency_index_date_seq = seq(wno_to_start_date(wno_beg-8),wno_to_start_date(wno_end),by="day")
+
+OxRDS = readr::read_rds(sprintf("%s.full.rds",region_name))
+OxDat = OxRDS$evalmap
+
+tau.mx = matrix(OxDat$tau,60,28,byrow = TRUE)
+rho.mx = matrix(OxDat$rho,60,28,byrow = TRUE)
+eval.mx = matrix(OxDat$eval,60,28,byrow = TRUE)
+best_comb= OxDat[order(OxDat$eval)[1],]
+dat =OxRDS$best[[best_comb$i]]
+
+a = loess.smooth(dat$evals$t,dat$evals$beta,span = 0.15,degree = 2,evaluation = length(dat$evals$t))
+
+target_i = c(FALSE,diff(a$y)[-1]*diff(a$y)[-length(a$y)+1]<0,TRUE)
+target_t = dat$evals$t[target_i]
+target_beta = a$y[target_i]
+
+while(TRUE){
+	ratio = 2*abs(target_beta[-1]-target_beta[-length(target_beta)])/(target_beta[-1]+target_beta[-length(target_beta)])
+	pos = order(ratio)[1]
+	if(ratio[pos]>0.1)break
+
+	target_t = target_t[-c(pos,pos+1)]
+	target_beta = target_beta[-c(pos,pos+1)]
+}
+
+cutoff = target_t>=0
+target_t = c(0,target_t[cutoff],tail(a$x,1))
+target_beta = c(a$y[a$x==0],target_beta[cutoff],tail(a$y,1))
+
+beta_df = data.frame(
+	t = dat$evals$t,
+	beta = dat$evals$beta,
+	betaS = dat$evals$beta*dat$evals$S,
+	env = dat$evals$Environment,
+	int = dat$evals$Intervention,
+	beh = dat$evals$Behaviour,
+	mob = dat$evals$Mobility) |>
+	dplyr::filter(t %in% target_t)
+
+betadif_df = data.frame(
+	t_from = beta_df$t[-nrow(beta_df)],
+	t_to = beta_df$t[-1],
+	betaS = diff(log2(beta_df$betaS)),
+	env = diff(log2(beta_df$env)),
+	int = diff(log2(beta_df$int)),
+	beh = diff(log2(beta_df$beh)),
+	mob = diff(log2(beta_df$mob))
+)|>dplyr::mutate(dS=betaS-(env+int+beh+mob))
+
+for(i in 1:nrow(betadif_df)){
+	{
+		par(bg=NA)
+		barplot(t(as.matrix(betadif_df[i,c(-1,-2,-3,-7)])),beside = TRUE,ylim=c(-2,2),col=c("black","red","blue","darkgrey"),xaxt="n")
+	} |> save_plot(figat("fig3.%s.bar%d.pdf",region_name,i),width=2.5,height=5)
+}
+
+{
+	date = wno_to_start_date(dat$evals$t+wno_beg)
+	xlim = wno_to_start_date(c(0,max(dat$evals$t))+wno_beg)
+	split_date = wno_to_start_date(target_t+wno_beg)
+
+	select=  date>=xlim[1]
+	plot(date[select],dat$evals$J[select]*population*7,xlim=xlim,type="l",lwd=3,col="red2",xlab="",ylab="",xaxt="n",xaxs="i")
+	date2 = wno_seq|>wno_to_start_date()	
+	points(date2,weekly_cases,pch=19,col="black")
+	axis.Date(1, sprintf=seq(xlim[1],xlim[2], by="months"), format="%Y.%m")
+	par(new=TRUE)
+	plot(date[select],dat$evals$beta[select]*dat$evals$S[select],xlim=xlim,ylim=c(0,max(dat$evals$beta[select]*dat$evals$S[select])),type="l",lwd=3,xlab="",ylab="",axes =FALSE,xaxt="n",xaxs="i")
+	segments(split_date,-10,split_date,100,col="black",lty="dotted",lwd=2)
+	axis(4)
+}|>save_plot(figat("fig3.%s.pdf",region_name),width=8,height=6)
+
+OxRDSNB = readr::read_rds(sprintf("%s.nb.rds",region_name))
+OxDatNB = OxRDSNB$evalmap
+
+best_comb= OxDatNB[order(OxDatNB$eval)[1],]
+datNB =OxRDSNB$best[[best_comb$i]]
+
+OxRDSGM = readr::read_rds(sprintf("%s.gm.rds",region_name))
+datGM =OxRDSGM
+
+boot_prms_df = NULL
+if(file.exists(sprintf("%s.full.boot.rds",region_name))){
+	BootRDS = readr::read_rds(sprintf("%s.full.boot.rds",region_name))
+	BootRange = BootRDS |> 
+		dplyr::select(dplyr::starts_with("wno")) |>
+		as.matrix() |>
+		apply(2,\(x){quantile(x,prob=c(0,0.005,0.5,0.995,1))})
+
+	Boot.tmp  = BootRDS |> 
+		dplyr::select(-dplyr::starts_with("wno")) |>
+		dplyr::select(-eval)|>
+		dplyr::mutate(hA=1/ha,hB=hb/ha)|>
+		as.matrix() |>
+		apply(2,\(x){quantile(x,prob=c(0,0.005,0.5,0.995,1))}) |>
+		as.data.frame()|>
+		tibble::rownames_to_column("value_type") |>
+		dplyr::mutate(target = region_name,model="full",.before=1)
+	boot_prms_df = rbind(boot_prms_df,Boot.tmp)
+}else{
+	BootRange = NULL
+}
+
+if(file.exists(sprintf("%s.nb.boot.rds",region_name))){
+	BootRDS = readr::read_rds(sprintf("%s.nb.boot.rds",region_name))
+	BootRangeNB = BootRDS |> 
+		dplyr::select(dplyr::starts_with("wno")) |>
+		as.matrix() |>
+		apply(2,\(x){quantile(x,prob=c(0,0.005,0.5,0.995,1))})
+
+	Boot.tmp  = BootRDS |> 
+		dplyr::select(-dplyr::starts_with("wno")) |>
+		dplyr::select(-eval)|>
+		dplyr::mutate(hA=1/ha,hB=hb/ha)|>
+		as.matrix() |>
+		apply(2,\(x){quantile(x,prob=c(0,0.005,0.5,0.995,1))}) |>
+		as.data.frame()|>
+		tibble::rownames_to_column("value_type") |>
+		dplyr::mutate(target = region_name,model="nb",.before=1)
+	boot_prms_df = rbind(boot_prms_df,Boot.tmp)
+}else{
+	BootRange = NULL
+}
+
+if(file.exists(sprintf("%s.gm.boot.rds",region_name))){
+	BootRDS = readr::read_rds(sprintf("%s.gm.boot.rds",region_name))
+	BootRangeGM = BootRDS |> 
+		dplyr::select(dplyr::starts_with("wno")) |>
+		as.matrix() |>
+		apply(2,\(x){quantile(x,prob=c(0,0.005,0.5,0.995,1))})
+
+	Boot.tmp  = BootRDS |> 
+		dplyr::select(-dplyr::starts_with("wno")) |>
+		dplyr::select(-eval)|>
+		dplyr::mutate(hA=0,hB=0)|>
+		as.matrix() |>
+		apply(2,\(x){quantile(x,prob=c(0,0.005,0.5,0.995,1))}) |>
+		as.data.frame()|>
+		tibble::rownames_to_column("value_type") |>
+		dplyr::mutate(target = region_name,model="gm",.before=1)
+	boot_prms_df = rbind(boot_prms_df,Boot.tmp)
+}else{
+	BootRange = NULL
+}
+
+{
+	date = wno_seq|>wno_to_start_date()	
+	fig1df = data.frame(date=date,
+						real = dat$evals$obs,
+						full.est=dat$evals$est, 
+						nb.est = datNB$evals$est, 
+						gm.est = datGM$evals$est)
+	
+	
+	plot(date,weekly_cases,pch=1,col="black",xaxt="n")
+	axis.Date(1, sprintf=seq(date[1],date[length(date)], by="months"), format="%Y.%m")
+	lines(date,dat$evals$est,type="l",lwd=2,xlim=range(wnodays))
+	lines(date,datNB$evals$est,type="l",lwd=2,xlim=range(wnodays),col="red")
+	lines(date,datGM$evals$est,type="l",lwd=2,xlim=range(wnodays),col="blue")
+#				points(wno_seq,weekly_cases,pch=19,col="white")
+	points(date,weekly_cases,pch=19,col="black")
+}|>save_plot(figat("fig2.%s.pdf",region_name),width=8,height=6)
+
+{
+	date = wno_to_start_date(dat$evals$t+wno_beg)
+	select = date >= wno_to_start_date(wno_beg)
+	
+	plot(date[select],-log2(google_mobility[select]/100),ylim=c(0,6),type="n",col="black",lwd=3,xaxt="n",xlab="",ylab="")
+	polygon(c(date[select],rev(date[select])),-c(log2(dat$evals$Intervention[select]),rep(0,length=sum(select))),lwd=3,col="pink2",border = NA)
+	polygon(c(date[select],rev(date[select])),-c(log2(dat$evals$Behaviour[select])+log2(dat$evals$Intervention[select]),rev(log2(dat$evals$Intervention[select]))),lwd=3,col="skyblue2",border=NA)
+	lines(date[select],-log2(google_mobility[select]/100),type="l",col="black",lwd=3)
+	axis.Date(1, sprintf=seq(date[1],date[length(date)], by="2 months"), format="%Y.%m")
+}|>save_plot(figat("fig4.%s.pdf",region_name),width=8,height=6)
+```
+
