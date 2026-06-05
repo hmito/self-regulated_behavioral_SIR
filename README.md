@@ -1,4 +1,4 @@
-This is the Supplementary File of "Behavioral self-regulation governs epidemic transmission dynamics beyond physical mobility".
+This is the Supplementary File of "Risk-mediated transmission dynamics govern epidemic trajectories beyond physical mobility".
 
 This program requires R (checked on R version 4.5.2), R package "Rcpp", "tidyverse". Please read the analysis section carefully for the required conditions.
 

@@ -1,5 +1,5 @@
 ---
-title: "Source code for \"Behavioral self-regulation governs epidemic transmission dynamics beyond physical mobility\""
+title: "Source code for \"Risk-mediated transmission dynamics govern epidemic trajectories beyond physical mobility\""
 output: html_notebook
 ---
 
